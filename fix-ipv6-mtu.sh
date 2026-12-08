@@ -83,6 +83,20 @@ if [ -x /etc/init.d/miniupnpd ]; then
   fi
 fi
 
+# --- Hook miniupnpd's DNAT chain into WAN prerouting ---
+# GL firmware 4.11.3 never adds the jump: the nat MINIUPNPD chain has 0 references,
+# so UPnP/NAT-PMP mappings are created but inbound traffic never reaches them.
+# Restarting miniupnpd doesn't add it either. Firewall reloads remove a manual
+# rule, so check on every run.
+if iptables -t nat -L MINIUPNPD -n >/dev/null 2>&1 && ! iptables -t nat -C zone_wan_prerouting -j MINIUPNPD 2>/dev/null; then
+  if iptables -t nat -A zone_wan_prerouting -j MINIUPNPD; then
+    log "added MINIUPNPD jump to zone_wan_prerouting"
+    changed=1
+  else
+    log "WARNING: could not add MINIUPNPD jump to zone_wan_prerouting"
+  fi
+fi
+
 # --- Full cone NAT: can only be re-applied from the UI, so just check it ---
 sleep 3
 if iptables-save 2>/dev/null | grep -qi fullcone; then

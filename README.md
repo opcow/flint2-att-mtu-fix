@@ -20,7 +20,7 @@ Symptoms: slow page loads and outright load failures on every device, which go a
 
 After applying settings, the script checks the WAN port's *live* MTU (`/sys/class/net/eth1/mtu`), not just the uci values. If it isn't 1492, it forces it with `ip link set` and logs a warning. This matters because the uci config can look correct while the interface still runs at 1500, and MSS clamping (`--clamp-mss-to-pmtu`) follows the live interface MTU, so clamping silently stops helping too.
 
-The script also makes sure miniupnpd is installed, enabled and running (Tailscale needs UPnP/NAT-PMP for direct connections). It checks that full cone NAT rules are present; if they're missing, it logs a warning, because that can only be re-enabled by toggling it off and on in the GL.iNet UI.
+The script also makes sure miniupnpd is installed, enabled and running (Tailscale needs UPnP/NAT-PMP for direct connections). It also makes sure miniupnpd's NAT chain is actually hooked in. On firmware 4.11.3, the `MINIUPNPD` DNAT chain is never referenced from `zone_wan_prerouting`, so UPnP/NAT-PMP mappings show up in the UI but inbound traffic never reaches them (Tailscale falls back to DERP relays for peers behind strict NAT). If the jump is missing, the script adds `iptables -t nat -A zone_wan_prerouting -j MINIUPNPD`. Reported to GL.iNet: [bug report](https://forum.gl-inet.com/t/bug-4-11-3-flint-2-gl-mt6000-upnp-nat-pmp-mappings-created-but-never-forward-inbound-traffic-miniupnpd-chain-not-hooked/73719). It checks that full cone NAT rules are present; if they're missing, it logs a warning, because that can only be re-enabled by toggling it off and on in the GL.iNet UI.
 
 The script is idempotent. It changes and reloads only what is actually wrong, so it's safe to run at every boot, on every WAN reconnect and on a schedule. If it re-applies settings, the resulting network reload fires the hotplug hook once more; that run finds everything correct and stops, so it can't loop.
 
@@ -100,4 +100,5 @@ After the settings are applied, reconnect clients so they pick up the new Router
 - Tested on a Flint 2 (GL-MT6000) running GL.iNet firmware with IPv6 in Native mode.
 - 1492 is right for AT&T fiber/passthrough. If test-ipv6.com still reports MTU problems, try a lower value.
 - The WAN firewall zone index and the WAN device section are looked up by name, not assumed.
+- To check the UPnP hook: `iptables -t nat -L MINIUPNPD -n | head -1` should show `(1 references)`. `0 references` means mappings exist but do nothing.
 - If IPv6 breaks again while `uci get network.wan.mtu` still says 1492, check `ip link show eth1`. A live MTU of 1500 means something is overriding the config (on 4.11 it was the `eth1` device section).
